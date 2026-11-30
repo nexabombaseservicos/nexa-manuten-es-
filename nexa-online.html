@@ -7,4 +7,58 @@ async function enter(){const {data}=await db.auth.getSession();if(data.session?.
 async function login(){const {error}=await db.auth.signInWithPassword({email:$('email').value,password:$('password').value});$('password').value='';if(error){$('loginmsg').textContent=error.message;return}await enter();if(!document.querySelector('main').classList.contains('hidden'))$('loginmsg').textContent='';else $('loginmsg').textContent='Acesso não autorizado ou falha de conexão.'}
 async function logout(){await db.auth.signOut();location.reload()}
 const $=id=>document.getElementById(id);const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));function tab(id){for(const s of ['home','list','form','history','report'])$(s).classList.toggle('hidden',s!==id);document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('active',b.dataset.tab===id));if(id==='form')setTimeout(sizePad,50);if(id==='history')renderHistory();window.scrollTo(0,0)}document.querySelectorAll('nav button[data-tab]').forEach(b=>b.onclick=()=>tab(b.dataset.tab));function refresh(){$('ncond').textContent=store.condos.length;$('nvisits').textContent=store.visits.length;$('nsigned').textContent=store.visits.filter(v=>v.signature).length;renderList();const prev=$('fcond').value;$('fcond').innerHTML='<option value="">Selecione...</option>'+store.condos.map(c=>`<option value="${c.id}">${esc(c.name)}</option>`).join('');$('fcond').value=prev}function renderList(){let q=$('search').value.toLocaleLowerCase('pt-BR');let rows=store.condos.filter(c=>(c.name+' '+c.address+' '+c.area).toLocaleLowerCase('pt-BR').includes(q));$('condlist').innerHTML=rows.map(c=>`<div class="entry"><div><strong>${esc(c.name)}</strong><small>${esc(c.address)} · ${esc(c.area)} · Bombas: ${c.pumps??'a confirmar'}</small></div><button class="secondary" onclick="editCondo('${c.id}')">Editar</button></div>`).join('')||'<p>Nenhum condomínio encontrado.</p>'}function editCondo(id){let c=store.condos.find(x=>x.id===id);$('cid').value=c.id;$('cname').value=c.name;$('caddress').value=c.address;$('carea').value=c.area;$('cpumps').value=c.pumps??'';window.scrollTo(0,document.body.scrollHeight)}function clearCondo(){for(let id of ['cid','cname','caddress','carea','cpumps'])$(id).value=''}async function saveCondo(){if(busy)return;let name=$('cname').value.trim(),address=$('caddress').value.trim();if(!name||!address)return alert('Informe nome e endereço.');busy=true;try{let id=$('cid').value;let row={nome:name,endereco:address,regiao:$('carea').value.trim(),bombas:$('cpumps').value||null};let r=id?await db.from('condominios').update(row).eq('id',id):await db.from('condominios').insert({...row,id:crypto.randomUUID(),ativo:true});if(r.error)throw r.error;clearCondo();await load();alert('Condomínio salvo online.')}catch(e){alert(e.message)}finally{busy=false}}let photos=[];async function addPhotos(e){const files=[...e.target.files];if(photos.length+files.length>10){alert("Máximo de 10 fotos por visita.");e.target.value="";return}for(const file of files){if(!file.type.startsWith("image/"))continue;try{const data=await shrinkPhoto(file);photos.push({data,caption:"",kind:"Durante"})}catch(err){alert("Não foi possível processar uma foto.")}}e.target.value="";renderPhotos()}function shrinkPhoto(file){return new Promise((resolve,reject)=>{let reader=new FileReader;reader.onerror=reject;reader.onload=()=>{let im=new Image;im.onerror=reject;im.onload=()=>{let scale=Math.min(1,1100/im.width,1100/im.height),c=document.createElement("canvas");c.width=Math.max(1,Math.round(im.width*scale));c.height=Math.max(1,Math.round(im.height*scale));c.getContext("2d").drawImage(im,0,0,c.width,c.height);resolve(c.toDataURL("image/jpeg",.68))};im.src=reader.result};reader.readAsDataURL(file)})}function renderPhotos(){$("photoPreview").innerHTML=photos.map((p,i)=>`<div class="photoitem"><img src="${p.data}" alt="Foto ${i+1}"><select onchange="photos[${i}].kind=this.value"><option ${p.kind==="Antes"?"selected":""}>Antes</option><option ${p.kind==="Durante"?"selected":""}>Durante</option><option ${p.kind==="Depois"?"selected":""}>Depois</option></select><input placeholder="Legenda" value="${esc(p.caption)}" oninput="photos[${i}].caption=this.value"><button class="danger" style="margin-top:5px" onclick="photos.splice(${i},1);renderPhotos()">Excluir</button></div>`).join("")}let canvas=$('pad'),ctx=canvas.getContext('2d'),drawing=false,signed=false;function sizePad(){let img=signed?canvas.toDataURL():null;canvas.width=Math.max(300,Math.floor(canvas.getBoundingClientRect().width*devicePixelRatio));canvas.height=Math.floor(180*devicePixelRatio);ctx.lineWidth=2.5*devicePixelRatio;ctx.strokeStyle='#17385d';ctx.lineCap='round';if(img){let im=new Image;im.onload=()=>ctx.drawImage(im,0,0,canvas.width,canvas.height);im.src=img}}function xy(e){let r=canvas.getBoundingClientRect();return [(e.clientX-r.left)*canvas.width/r.width,(e.clientY-r.top)*canvas.height/r.height]}canvas.addEventListener('pointerdown',e=>{drawing=true;signed=true;canvas.setPointerCapture(e.pointerId);let [x,y]=xy(e);ctx.beginPath();ctx.moveTo(x,y);ctx.lineTo(x+.1,y+.1);ctx.stroke()});canvas.addEventListener('pointermove',e=>{if(!drawing)return;let [x,y]=xy(e);ctx.lineTo(x,y);ctx.stroke()});canvas.addEventListener('pointerup',()=>drawing=false);canvas.addEventListener('pointercancel',()=>drawing=false);function clearSignature(){ctx.clearRect(0,0,canvas.width,canvas.height);signed=false}function resetForm(){document.querySelectorAll('#form input,#form textarea').forEach(e=>e.value='');$('fpumps').selectedIndex=0;$('fpanel').selectedIndex=0;clearSignature();photos=[];renderPhotos();$('fdate').value=new Date().toLocaleDateString('en-CA')}async function saveVisit(){if(busy)return;let condo=$('fcond').value,tech=$('ftech').value.trim(),date=$('fdate').value,signer=$('fsigner').value.trim();if(!condo||!tech||!date||!$('fstart').value||!$('fend').value||!signer||!signed)return alert('Preencha condomínio, data, técnico, horários, nome do responsável e assinatura.');if($('fend').value<$('fstart').value&&!confirm('Horário de saída anterior ao de chegada. Deseja continuar?'))return;let v={id:crypto.randomUUID(),condo,tech,date,start:$('fstart').value,end:$('fend').value,accomp:$('faccomp').value,pumps:$('fpumps').value,panel:$('fpanel').value,services:$('fservices').value,notes:$('fnotes').value,signer,role:$('frole').value,signature:canvas.toDataURL('image/png'),photos:photos.map(p=>({...p})),savedAt:new Date().toISOString()};busy=true;try{let r=await db.from('visitas').insert({id:v.id,condominio_id:v.condo,data_visita:v.date,tecnico:v.tech,chegada:v.start,saida:v.end,responsavel:v.accomp,bombas:v.pumps,quadro:v.panel,servicos:v.services,observacoes:v.notes,assinante:v.signer,cargo_assinante:v.role,assinatura:v.signature,fotos:v.photos});if(r.error)throw r.error;resetForm();alert('Visita salva online.');await load();tab('history')}catch(e){alert('Verifique a conexão e o histórico antes de tentar novamente: '+e.message)}finally{busy=false}}function renderHistory(){$('visitslist').innerHTML=store.visits.map(v=>{let c=store.condos.find(c=>c.id===v.condo);return `<div class="entry"><div><strong>${esc(c?.name||'Condomínio não encontrado')}</strong><small>${esc(v.date)} · ${esc(v.tech)} · ${esc(v.start)}–${esc(v.end)}</small></div><button onclick="showReport('${v.id}')">Relatório</button></div>`}).join('')||'<p class="muted">Nenhuma visita registrada.</p>'}function showReport(id){let v=store.visits.find(x=>x.id===id),c=store.condos.find(x=>x.id===v.condo);$('report').innerHTML=`<div class="noprint actions"><button onclick="window.print()">Imprimir / Salvar PDF</button><button class="secondary" onclick="tab('history')">Voltar</button></div><h1 style="color:#0b477e">NEXA · BOMBAS & SERVIÇOS</h1><h2>Relatório de manutenção preventiva</h2><hr><h3>${esc(c?.name)}</h3><p>${esc(c?.address)}</p><p><b>Data:</b> ${esc(v.date)} · <b>Chegada:</b> ${esc(v.start)} · <b>Saída:</b> ${esc(v.end)}</p><p><b>Técnico:</b> ${esc(v.tech)} · <b>Acompanhamento:</b> ${esc(v.accomp)}</p><p><b>Bombas:</b> ${esc(v.pumps)} · <b>Quadro:</b> ${esc(v.panel)}</p><h3>Serviços e testes</h3><p style="white-space:pre-wrap">${esc(v.services||'Não informado')}</p><h3>Observações</h3><p style="white-space:pre-wrap">${esc(v.notes||'Sem observações')}</p><h3>Registro fotográfico</h3>${(v.photos||[]).length?(v.photos||[]).map((p,i)=>`<div class="reportphoto"><img src="${p.data}" alt="Foto ${i+1}"><p><b>${esc(p.kind||"Foto")}</b> — ${esc(p.caption||"Sem legenda")}</p></div>`).join(""):"<p>Sem fotos anexadas.</p>"}<hr><p><b>Responsável:</b> ${esc(v.signer)} · ${esc(v.role)}</p><img class="signimg" src="${v.signature}" alt="Assinatura do responsável"><p><small>Registro salvo em: ${esc(v.savedAt)} · Assinatura manuscrita capturada na tela</small></p>`;tab('report')}function exportData(){let b=new Blob([JSON.stringify(store,null,2)],{type:'application/json'}),a=document.createElement('a');a.href=URL.createObjectURL(b);a.download='nexa-backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000)}$('fdate').value=new Date().toLocaleDateString('en-CA');enter();
+</script><script>
+let recuperando = new URLSearchParams(location.hash.slice(1)).get('type') === 'recovery';
+
+const painelSenha = document.createElement('section');
+painelSenha.className = 'panel hidden';
+painelSenha.style = 'max-width:440px;margin:24px auto';
+painelSenha.innerHTML = '<h2>Recuperar senha Nexa</h2><label>Nova senha</label><input id="novaSenha" type="password"><label>Confirmar senha</label><input id="confirmaSenha" type="password"><div class="actions"><button onclick="salvarSenha()">Salvar nova senha</button></div>';
+document.getElementById('login').after(painelSenha);
+
+const botaoSenha = document.createElement('button');
+botaoSenha.textContent = 'Esqueci minha senha';
+botaoSenha.className = 'secondary';
+botaoSenha.onclick = async function(){
+ const email = document.getElementById('email').value.trim();
+ if(!email) return alert('Informe seu e-mail.');
+ const {error} = await db.auth.resetPasswordForEmail(email,{
+ redirectTo: location.origin + location.pathname
+ });
+ alert(error ? error.message : 'Confira seu e-mail.');
+};
+document.querySelector('#login .actions').appendChild(botaoSenha);
+
+function mostrarSenha(){
+ recuperando = true;
+ document.querySelector('main').classList.add('hidden');
+ document.getElementById('login').classList.add('hidden');
+ painelSenha.classList.remove('hidden');
+}
+
+db.auth.onAuthStateChange(event=>{
+ if(event === 'PASSWORD_RECOVERY') mostrarSenha();
+});
+
+if(recuperando) mostrarSenha();
+
+const observarTela = new MutationObserver(()=>{
+ if(recuperando && !document.querySelector('main').classList.contains('hidden')) mostrarSenha();
+});
+observarTela.observe(document.querySelector('main'),{attributes:true,attributeFilter:['class']});
+
+async function salvarSenha(){
+ const senha = document.getElementById('novaSenha').value;
+ const confirma = document.getElementById('confirmaSenha').value;
+ if(senha.length < 8) return alert('Use pelo menos 8 caracteres.');
+ if(senha !== confirma) return alert('As senhas não coincidem.');
+ const {error} = await db.auth.updateUser({password:senha});
+ if(error) return alert(error.message);
+ alert('Senha alterada com sucesso!');
+ const saida = await db.auth.signOut({scope:'local'});
+ if(saida.error) return alert(saida.error.message);
+ location.replace(location.origin + location.pathname);
+}
 </script></body></html>
+
+

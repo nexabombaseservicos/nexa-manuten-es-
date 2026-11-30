@@ -1,1 +1,17 @@
-
+{
+  "name": "Nexa Bombas",
+  "short_name": "Nexa Bombas",
+  "start_url": "./nexa-online.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#0b2b50",
+  "icons": [
+    {
+      "src": "./nexa-icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
